@@ -1,0 +1,60 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: consultations
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1-100 chars)
+//   - email: string (required, valid email format)
+//   - company: string (optional, 0-100 chars)
+//   - message: string (optional, 0-2000 chars)
+//   - createdAt: timestamp (required)
+//   - status: string (required, enum: ['pending', 'contacted', 'completed'])
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidConsultation(data) {
+      return data.keys().hasAll(['name', 'email', 'createdAt', 'status']) &&
+             data.keys().hasOnly(['name', 'email', 'company', 'message', 'createdAt', 'status']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             isValidEmail(data.email) &&
+             (data.company == null || (data.company is string && data.company.size() <= 100)) &&
+             (data.message == null || (data.message is string && data.message.size() <= 2000)) &&
+             data.createdAt is timestamp &&
+             data.status in ['pending', 'contacted', 'completed'];
+    }
+
+    // Consultations Collection
+    match /consultations/{consultationId} {
+      // Allow anyone to create a consultation request (public lead generation)
+      // But strictly validate the data
+      allow create: if isValidConsultation(request.resource.data) && 
+                       request.resource.data.status == 'pending';
+      
+      // Only authenticated admins can read or update consultations
+      // (For this demo, we'll restrict read/update to admin check)
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Admin Check Helper
+    function isAdmin() {
+      return isAuthenticated() && 
+             (request.auth.token.email == "ella@codeit.com" && request.auth.token.email_verified == true);
+    }
+  }
+}
